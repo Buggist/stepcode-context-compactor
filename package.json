@@ -1,0 +1,20 @@
+{
+  "name": "stepcode-context-compactor",
+  "version": "0.1.1",
+  "private": false,
+  "type": "module",
+  "description": "StepCode 主动上下文预算、检查点、压缩与自动唤醒扩展。",
+  "license": "MIT",
+  "author": "buggist <poropie@foxmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/buggist/stepcode-context-compactor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/buggist/stepcode-context-compactor/issues"
+  },
+  "homepage": "https://github.com/buggist/stepcode-context-compactor#readme",
+  "pi": {
+    "extensions": ["./extensions/context-compactor.js"]
+  }
+}
