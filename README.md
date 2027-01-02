@@ -1,6 +1,6 @@
-# StepCode Context Compactor
+# StepCode 上下文动态压缩插件
 
-一个 StepCode 本地扩展包，用于主动管理长任务上下文，而不是等待宿主在 500K 固定水位自动压缩。
+StepCode Context Compactor：主动管理长任务上下文，通过检查点、安全边界压缩与自动唤醒，避免等待宿主在 500K 固定水位自动压缩。
 
 ## 工作过程截图
 

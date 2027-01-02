@@ -3,7 +3,7 @@
   "version": "0.1.2",
   "private": false,
   "type": "module",
-  "description": "StepCode 主动上下文预算、检查点、压缩与自动唤醒扩展。",
+  "description": "StepCode 上下文动态压缩插件：主动预算、检查点、安全边界压缩与自动唤醒。",
   "license": "MIT",
   "author": "buggist <poropie@foxmail.com>",
   "repository": {
