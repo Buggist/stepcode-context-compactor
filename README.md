@@ -60,9 +60,25 @@ git clone https://github.com/buggist/stepcode-context-compactor.git
 cd stepcode-context-compactor
 ```
 
-## 本地安装
+## 安装插件包
 
-将以下内容加入 `%USERPROFILE%\.stepcode\config.toml`，并把 `source` 替换为本项目的实际路径：
+从 [Releases](https://github.com/Buggist/stepcode-context-compactor/releases) 下载 `stepcode-context-compactor-0.1.3.zip`。
+
+> **当前版本限制：** StepCode Desktop 的 ZIP 导入器能安装 `step.plugin.json` 中声明的 skills、commands 和 MCP servers，但不会执行 JavaScript 扩展入口，也不会自动把插件目录登记为 package source。因此，本插件不能仅靠“导入 ZIP”就生效。下面的注册脚本会把这个限制透明地处理掉；它不是未公开接口，也不会修改其他配置项。
+
+### Windows 一键注册
+
+1. 将 ZIP **解压**到一个固定目录，例如 `C:\Users\Administrator\Desktop\SC工作区\stepcode-context-compactor`。不要只在压缩包预览中打开脚本。
+2. 右键 `scripts\install-stepcode.ps1`，选择“使用 PowerShell 运行”。如果 Windows 阻止脚本，可在 PowerShell 中执行：
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\stepcode-context-compactor\scripts\install-stepcode.ps1"
+   ```
+
+3. 完全退出并重启 StepCode。
+4. 新建对话，确认工具列表中有 `context_status`、`context_checkpoint`、`compact_context`，斜杠命令中有 `/context-budget`、`/context-compact`。
+
+脚本默认更新 `%USERPROFILE%\.stepcode\config.toml`，幂等登记以下内容；重复运行不会重复添加：
 
 ```toml
 [[packages]]
@@ -70,19 +86,26 @@ source = 'C:\path\to\stepcode-context-compactor'
 extensions = ['extensions/*.js']
 ```
 
-当前 StepCode Desktop 不支持 `/reload`；修改扩展后需要完全退出并重启 StepCode。新对话中应出现：
+卸载时运行 `install-stepcode.ps1 -Uninstall` 并重启 StepCode。脚本只移除本插件的 package 登记，保留其他配置和文件。
 
-- `context_status`
-- `context_checkpoint`
-- `compact_context`
-- `/context-budget`
-- `/context-compact`
+### 从源码安装
+
+克隆源码后，在项目目录运行同一个脚本即可，无需手动编辑配置：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-stepcode.ps1
+```
+
+当前 StepCode Desktop 不支持 `/reload`；安装、卸载或修改扩展后都需要完全退出并重启 StepCode。
 
 ## 验证
 
 ```bash
 node --test tests/context-compactor.test.js
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\install-stepcode.test.ps1
 ```
+
+安装脚本测试覆盖首次注册、重复执行、保留无关配置和卸载。
 
 实际 StepCode 扩展加载器冒烟测试：
 
