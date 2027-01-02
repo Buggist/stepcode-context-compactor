@@ -189,7 +189,7 @@ test("checkpoint tool writes durable local memory", async () => {
   }
 });
 
-test("compact_context queues until the agent settles", async () => {
+test("compact_context starts immediately while the agent is busy and rejects repeat calls", async () => {
   const memoryRoot = fs.mkdtempSync(path.join(ROOT, ".test-memory-"));
   const previous = process.env.STEPCODE_CONTEXT_MEMORY_DIR;
   process.env.STEPCODE_CONTEXT_MEMORY_DIR = memoryRoot;
@@ -197,11 +197,14 @@ test("compact_context queues until the agent settles", async () => {
     const harness = createHarness({ tokens: 305_000, contextWindow: 500_000, percent: 61 });
     harness.setIdle(false);
     await harness.tools.get("context_checkpoint").execute("id", { content: "Checkpoint body", reason: "planned" }, undefined, undefined, harness.ctx);
-    await harness.tools.get("compact_context").execute("id", { reason: "planned" }, undefined, undefined, harness.ctx);
-    assert.equal(harness.calls.some((call) => call.type === "compact"), false);
-    harness.emit("agent_settled", {});
+    const tool = harness.tools.get("compact_context");
+    const first = await tool.execute("id", { reason: "planned" }, undefined, undefined, harness.ctx);
+    assert.equal(first.isError, undefined);
+    assert.equal(harness.calls.filter((call) => call.type === "compact").length, 1);
+    const second = await tool.execute("id", { reason: "planned" }, undefined, undefined, harness.ctx);
+    assert.equal(second.isError, true);
+    assert.equal(harness.calls.filter((call) => call.type === "compact").length, 1);
     const compactCall = harness.calls.find((call) => call.type === "compact");
-    assert.ok(compactCall);
     assert.match(compactCall.options.customInstructions, /Checkpoint body|checkpoint is available/);
   } finally {
     if (previous === undefined) delete process.env.STEPCODE_CONTEXT_MEMORY_DIR;

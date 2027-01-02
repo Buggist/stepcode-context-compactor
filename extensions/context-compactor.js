@@ -304,7 +304,7 @@ export default function contextCompactorExtension(pi) {
   pi.registerTool({
     name: "compact_context",
     label: "Compact context",
-    description: "Request proactive context compaction at a safe boundary. The extension compacts after the current agent turn settles, then wakes the model with the local checkpoint path.",
+    description: "Start proactive context compaction immediately. StepCode stops the current run, compacts the context, then wakes the model with the local checkpoint path. Call this only once per compaction cycle.",
     parameters: {
       type: "object",
       properties: {
@@ -315,9 +315,9 @@ export default function contextCompactorExtension(pi) {
     executionMode: "sequential",
     execute: async (_toolCallId, params, _signal, _onUpdate, ctx) => {
       if (state.compacting) return errorResult(new Error("Compaction is already in progress."));
-      state.compactRequested = true;
-      if (ctx.isIdle?.()) requestCompaction(ctx, state, params.reason || "manual");
-      return textResult("Compaction requested. End this turn now and do not start new work. The extension will compact when the agent settles and then wake you with the checkpoint path.");
+      const started = requestCompaction(ctx, state, params.reason || "manual");
+      if (!started) return errorResult(new Error(state.lastError || "Could not start context compaction."));
+      return textResult("Compaction started. Do not call compact_context again. StepCode is stopping the current run and will wake you after compaction with the checkpoint path.");
     },
   });
 
@@ -330,15 +330,14 @@ export default function contextCompactorExtension(pi) {
   });
 
   pi.registerCommand("context-compact", {
-    description: "Request proactive context compaction now or at the next safe boundary",
+    description: "Start proactive context compaction immediately",
     handler: async (args, ctx) => {
-      const reason = args.trim() || "manual";
-      if (!ctx.isIdle?.()) {
-        state.compactRequested = true;
-        notify(ctx, "Compaction queued for the next safe boundary. Finish the current closed loop and end the turn.", "info");
+      if (state.compacting) {
+        notify(ctx, "Compaction is already in progress.", "warning");
         return;
       }
-      requestCompaction(ctx, state, reason);
+      const started = requestCompaction(ctx, state, args.trim() || "manual");
+      if (!started) notify(ctx, `Could not start context compaction: ${state.lastError || "unknown error"}`, "error");
     },
   });
 }

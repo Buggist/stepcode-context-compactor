@@ -10,7 +10,7 @@ StepCode Context Compactor：主动管理长任务上下文，通过检查点、
 
 1. 每次模型请求前，扩展通过 `context` 事件注入当前 token 用量、剩余量和阈值状态。
 2. 达到 **300K** 后，模型应在当前闭环点调用 `context_checkpoint`，把任务状态写入本地 Markdown。
-3. 检查点写好后，扩展会自动将压缩排入安全边界，并明确提示下一步是 `compact_context`，不会再次要求写入检查点。模型调用 `compact_context` 并结束当前回合；扩展在 `agent_settled` 时执行压缩。不需要 CUA，也不需要向用户输入框发送斜杠命令。
+3. 检查点写好后，扩展会自动将压缩排入安全边界，并明确提示下一步是 `compact_context`，不会再次要求写入检查点。模型调用 `compact_context` 后，扩展立即调用 StepCode 原生 `ctx.compact()`：宿主会先停止当前运行，再执行压缩并在完成后自动唤醒模型。不需要等待模型自行结束回合，也不需要 CUA 或向用户输入框发送斜杠命令。
 4. 达到 **420K** 时，即使模型没有主动检查点，扩展也会在回合结束后创建应急检查点并立即压缩。
 5. `session_before_compact` 确保本地检查点存在；`session_compact` 记录压缩元数据。
 6. 压缩完成后，扩展通过扩展 API `pi.sendUserMessage` 自动唤醒模型，提示读取检查点并继续任务。
@@ -19,14 +19,14 @@ StepCode Context Compactor：主动管理长任务上下文，通过检查点、
 
 - `context_status`：查看当前上下文用量、阈值、检查点和压缩状态。
 - `context_checkpoint`：写入本地 Markdown 检查点；同一压缩周期内重复调用会复用已有检查点并返回 `nextAction: compact_context`，避免反复检查点而不压缩。
-- `compact_context`：请求在安全边界执行主动压缩。
+- `compact_context`：立即启动主动压缩；StepCode 会停止当前运行、完成压缩并自动唤醒。同一压缩周期内重复调用会返回“已在压缩中”，不会重复启动。
 
 如果当前会话的工具列表中没有 `compact_context`，说明该会话加载的是修改前的扩展版本。完全退出并重启 StepCode 后，新会话会直接暴露该工具；当前 Desktop 不支持 `/reload`。
 
 ## 斜杠命令
 
 - `/context-budget`：显示当前上下文预算。
-- `/context-compact`：立即请求压缩；当前回合忙碌时排到下一个安全边界。
+- `/context-compact`：立即启动主动压缩；当前已在压缩时不会重复启动。
 
 ## 默认阈值
 
