@@ -84,6 +84,89 @@ test("budget message injects actionable guidance and replaces old budget message
   assert.match(result.messages[0].content, /context_checkpoint/);
 });
 
+test("checkpoint-ready budget guidance requests compaction instead of another checkpoint", () => {
+  const harness = createHarness({ tokens: 310_000, contextWindow: 500_000, percent: 62 });
+  const checkpoint = harness.tools.get("context_checkpoint");
+  assert.ok(checkpoint);
+  const message = buildBudgetMessage({
+    usage: { tokens: 430_000, contextWindow: 500_000, percent: 86, remaining: 70_000 },
+    thresholds: { plan: 300_000, critical: 420_000 },
+    state: { checkpointPath: "/memory/session.md", checkpointReady: true, compacting: false },
+  });
+  assert.match(message, /compact_context/);
+  assert.match(message, /do not call context_checkpoint again/i);
+});
+
+test("checkpoint tool queues compaction and returns an explicit next action", async () => {
+  const memoryRoot = fs.mkdtempSync(path.join(ROOT, ".test-memory-"));
+  const previous = process.env.STEPCODE_CONTEXT_MEMORY_DIR;
+  process.env.STEPCODE_CONTEXT_MEMORY_DIR = memoryRoot;
+  try {
+    const harness = createHarness({ tokens: 310_000, contextWindow: 500_000, percent: 62 });
+    harness.setIdle(false);
+    const result = await harness.tools.get("context_checkpoint").execute("id", { content: "Checkpoint body", reason: "planned" }, undefined, undefined, harness.ctx);
+    const payload = JSON.parse(result.content[0].text);
+    assert.equal(payload.nextAction, "compact_context");
+    harness.emit("agent_settled", {});
+    assert.ok(harness.calls.find((call) => call.type === "compact"));
+  } finally {
+    if (previous === undefined) delete process.env.STEPCODE_CONTEXT_MEMORY_DIR;
+    else process.env.STEPCODE_CONTEXT_MEMORY_DIR = previous;
+    fs.rmSync(memoryRoot, { recursive: true, force: true });
+  }
+});
+
+test("repeated checkpoint calls reuse the current checkpoint and keep compaction queued", async () => {
+  const memoryRoot = fs.mkdtempSync(path.join(ROOT, ".test-memory-"));
+  const previous = process.env.STEPCODE_CONTEXT_MEMORY_DIR;
+  process.env.STEPCODE_CONTEXT_MEMORY_DIR = memoryRoot;
+  try {
+    const harness = createHarness({ tokens: 310_000, contextWindow: 500_000, percent: 62 });
+    harness.setIdle(false);
+    const tool = harness.tools.get("context_checkpoint");
+    const first = JSON.parse((await tool.execute("id", { content: "Original checkpoint", reason: "planned" }, undefined, undefined, harness.ctx)).content[0].text);
+    const second = JSON.parse((await tool.execute("id", { content: "Repeated checkpoint", reason: "planned" }, undefined, undefined, harness.ctx)).content[0].text);
+    assert.equal(second.path, first.path);
+    assert.equal(second.reused, true);
+    assert.equal(second.nextAction, "compact_context");
+    assert.match(fs.readFileSync(first.path, "utf8"), /Original checkpoint/);
+    assert.equal(fs.readdirSync(path.join(memoryRoot, "checkpoints")).length, 1);
+    harness.emit("agent_settled", {});
+    assert.equal(harness.calls.filter((call) => call.type === "compact").length, 1);
+  } finally {
+    if (previous === undefined) delete process.env.STEPCODE_CONTEXT_MEMORY_DIR;
+    else process.env.STEPCODE_CONTEXT_MEMORY_DIR = previous;
+    fs.rmSync(memoryRoot, { recursive: true, force: true });
+  }
+});
+
+test("context injection queues compaction once a checkpoint is ready", async () => {
+  const memoryRoot = fs.mkdtempSync(path.join(ROOT, ".test-memory-"));
+  const previous = process.env.STEPCODE_CONTEXT_MEMORY_DIR;
+  process.env.STEPCODE_CONTEXT_MEMORY_DIR = memoryRoot;
+  try {
+    const harness = createHarness({ tokens: 310_000, contextWindow: 500_000, percent: 62 });
+    harness.setIdle(false);
+    await harness.tools.get("context_checkpoint").execute("id", { content: "Checkpoint body", reason: "planned" }, undefined, undefined, harness.ctx);
+    const result = harness.emit("context", { messages: [] });
+    assert.match(result.messages[0].content, /checkpoint is ready; call compact_context now/i);
+    assert.doesNotMatch(result.messages[0].content, /call context_checkpoint immediately/i);
+    harness.emit("agent_settled", {});
+    assert.equal(harness.calls.filter((call) => call.type === "compact").length, 1);
+  } finally {
+    if (previous === undefined) delete process.env.STEPCODE_CONTEXT_MEMORY_DIR;
+    else process.env.STEPCODE_CONTEXT_MEMORY_DIR = previous;
+    fs.rmSync(memoryRoot, { recursive: true, force: true });
+  }
+});
+
+test("critical usage without a checkpoint still requests an emergency checkpoint", () => {
+  const harness = createHarness({ tokens: 425_000, contextWindow: 500_000, percent: 85 });
+  const result = harness.emit("context", { messages: [] });
+  assert.match(result.messages[0].content, /CRITICAL: call context_checkpoint/);
+  assert.equal(harness.calls.some((call) => call.type === "compact"), false);
+});
+
 test("checkpoint tool writes durable local memory", async () => {
   const memoryRoot = fs.mkdtempSync(path.join(ROOT, ".test-memory-"));
   const previous = process.env.STEPCODE_CONTEXT_MEMORY_DIR;

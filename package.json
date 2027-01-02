@@ -1,6 +1,6 @@
 {
   "name": "stepcode-context-compactor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": false,
   "type": "module",
   "description": "StepCode 主动上下文预算、检查点、压缩与自动唤醒扩展。",

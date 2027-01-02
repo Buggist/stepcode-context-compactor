@@ -116,6 +116,11 @@ function ensureCheckpoint(ctx, state, reason) {
   return written.path;
 }
 
+function queueCompactionForUsage(state, usage) {
+  if (state.compactRequested || !state.checkpointReady || !usage || usage.tokens === null) return;
+  if (usage.tokens >= state.thresholds.plan) state.compactRequested = true;
+}
+
 function handleCompactionFailure(ctx, state, error) {
   if (!state.compacting && !state.wakePending) return;
   state.compacting = false;
@@ -193,6 +198,7 @@ export default function contextCompactorExtension(pi) {
   pi.on("context", (event, ctx) => {
     const usage = readUsage(ctx);
     state.lastUsage = usage || state.lastUsage;
+    queueCompactionForUsage(state, usage || state.lastUsage);
     const content = buildBudgetMessage({ usage: usage || state.lastUsage, thresholds, state });
     const messages = (event.messages || []).filter((message) => !(message?.role === "custom" && message.customType === BUDGET_MESSAGE_TYPE));
     return {
@@ -263,18 +269,32 @@ export default function contextCompactorExtension(pi) {
     executionMode: "sequential",
     execute: async (_toolCallId, params, _signal, _onUpdate, ctx) => {
       try {
+        if (state.compacting) return errorResult(new Error("Compaction is already in progress."));
         const usage = readUsage(ctx) || state.lastUsage;
-        const written = writeCheckpoint({
-          root: state.memoryRoot,
-          sessionId: state.sessionId,
-          content: params.content,
-          reason: params.reason || "planned",
-          usage,
-        });
+        const reused = state.checkpointReady && Boolean(state.checkpointPath);
+        const written = reused
+          ? { path: state.checkpointPath, archivePath: null }
+          : writeCheckpoint({
+            root: state.memoryRoot,
+            sessionId: state.sessionId,
+            content: params.content,
+            reason: params.reason || "planned",
+            usage,
+          });
         state.checkpointPath = written.path;
         state.checkpointReady = true;
         state.lastUsage = usage;
-        return textResult({ ...written, usage, level: usageLevel(usage, thresholds) });
+        queueCompactionForUsage(state, usage);
+        return textResult({
+          ...written,
+          reused,
+          usage,
+          level: usageLevel(usage, thresholds),
+          nextAction: state.compactRequested ? "compact_context" : null,
+          message: state.compactRequested
+            ? "Checkpoint is ready. Call compact_context now and end this turn; do not write another checkpoint."
+            : "Checkpoint saved. Continue the task.",
+        });
       } catch (error) {
         return errorResult(error);
       }
